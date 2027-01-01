@@ -5,8 +5,9 @@ export async function onRequestGet({ request, env, params }) {
   const pagina = await env.ASSETS.fetch(new URL('/', request.url));
   if (!/^[0-9a-f-]{36}$/i.test(params.id)) return pagina;
 
-  const r = await fetch(`${URL_SB}/rest/v1/produtos?id=eq.${params.id}&ativo=eq.true&select=nome,preco,descricao,imagens`,
-    { headers: { apikey: CHAVE, Authorization: `Bearer ${CHAVE}` } });
+  const r = await fetch(`${URL_SB}/rest/v1/rpc/ver_produto`, { method: 'POST',
+    headers: { apikey: CHAVE, Authorization: `Bearer ${CHAVE}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pid: params.id }) });
   const p = r.ok ? (await r.json())[0] : null;
   if (!p) return pagina;
 
