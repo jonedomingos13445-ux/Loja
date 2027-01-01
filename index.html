@@ -1,0 +1,87 @@
+<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Minha Loja</title>
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--tx:#142422;--ac:#0b6e63;--ln:#cbd8d5}
+@media(prefers-color-scheme:dark){:root{--bg:#101918;--card:#192624;--tx:#e8f1ef;--ac:#3fb8a8;--ln:#324744;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,sans-serif}
+header,main{max-width:900px;margin:auto;padding:16px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid var(--ac)}
+h1{margin:0;font-size:1.6rem}a{color:var(--ac)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:10px;margin-bottom:8px}
+img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px}
+.fotos{display:flex;gap:8px;overflow-x:auto}.fotos img{width:85%;max-width:360px;flex:none}
+input,select,textarea,button{font:inherit;width:100%;padding:11px;margin:5px 0;border-radius:6px;border:1px solid var(--ln);background:var(--card);color:var(--tx)}
+button{background:var(--ac);border:0;color:var(--bg);font-weight:700;cursor:pointer}button:disabled{opacity:.5}
+</style></head><body>
+<header><h1><a href="/" id="titulo">Minha Loja</a></h1><a href="#admin">Painel</a></header><main id="app">A carregar…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// 1) COLE AQUI OS DADOS DO SEU PROJECTO SUPABASE
+const URL_SB='https://kspjotqsrilehcrqgyvo.supabase.co', CHAVE='sb_publishable_EZyenj-nM7Npuo8F2DnK2A_qitINkx0';
+const db=supabase.createClient(URL_SB,CHAVE);
+const app=document.getElementById('app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const lista=s=>s.split(',').map(x=>x.trim()).filter(Boolean);
+const opcoes=(n,a)=>a.length?`<select name="${n}" required><option value="">Escolha ${n}</option>${a.map(x=>`<option>${esc(x)}</option>`).join('')}</select>`:'';
+const PROV=['Maputo Cidade','Maputo Província','Gaza','Inhambane','Sofala','Manica','Tete','Zambézia','Nampula','Niassa','Cabo Delgado'];
+const falha=e=>{if(e){alert('Erro: '+e.message);return true}};
+
+async function loja(){
+ const {data,error}=await db.from('produtos').select('*').eq('ativo',true).order('criado',{ascending:false});
+ if(error)return app.textContent='Não foi possível abrir a loja. Verifique a ligação ao Supabase.';
+ app.innerHTML=`<div class="grid">${data.map(p=>`<a class="card" href="/p/${p.id}" style="text-decoration:none"><img src="${esc(p.imagens[0])}" alt=""><b>${esc(p.nome)}</b><br>${p.preco} MT</a>`).join('')||'Ainda não há produtos.'}</div>`;
+}
+async function produto(id){
+ const {data:p}=await db.from('produtos').select('*').eq('id',id).maybeSingle();
+ if(!p)return app.textContent='Produto não encontrado.';
+ app.innerHTML=`<div class="fotos">${p.imagens.map(i=>`<img src="${esc(i)}" alt="${esc(p.nome)}">`).join('')}</div>
+ <h2>${esc(p.nome)}: ${p.preco} MT</h2><p style="white-space:pre-line">${esc(p.descricao)}</p>
+ <form id="f">${opcoes('tamanho',p.tamanhos)}${opcoes('cor',p.cores)}
+ <input name="nome" placeholder="Nome completo" required minlength="3" maxlength="100">
+ <input name="telefone" type="tel" placeholder="Telefone (ex.: 84xxxxxxx)" required pattern="8[2-7][0-9]{7}">
+ <select name="provincia" required><option value="">Província</option>${PROV.map(x=>`<option>${x}</option>`).join('')}</select>
+ <input name="cidade" placeholder="Cidade" required maxlength="79">
+ <p>No pagamento, use o mesmo número de telefone.</p><button>Continuar para o pagamento</button></form>`;
+ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;
+  const {error}=await db.from('pedidos').insert({...Object.fromEntries(new FormData(f)),produto_id:p.id});
+  if(falha(error))return b.disabled=false;
+  location.href=p.link;};
+}
+async function admin(){
+ const {data:{session}}=await db.auth.getSession();
+ if(!session){app.innerHTML=`<form id="l"><h2>Entrar no painel</h2><input name="email" type="email" placeholder="E-mail" required><input name="password" type="password" placeholder="Palavra-passe" required><button>Entrar</button></form>`;
+  l.onsubmit=async e=>{e.preventDefault();const {error}=await db.auth.signInWithPassword(Object.fromEntries(new FormData(l)));if(!falha(error))admin()};return}
+ const [a,b]=await Promise.all([db.from('produtos').select('*').order('criado',{ascending:false}),db.from('pedidos').select('*').order('criado',{ascending:false}).limit(500)]);
+ app.innerHTML=`<button id="sair">Sair</button><h2 id="th">Criar produto</h2><form id="f">
+ <input name="nome" placeholder="Nome do produto" required><input name="preco" type="number" min="1" step="0.01" placeholder="Preço (MT)" required>
+ <textarea name="descricao" placeholder="Descrição"></textarea><input name="tamanhos" placeholder="Tamanhos: S, M, L"><input name="cores" placeholder="Cores: Branco, Preto">
+ <input name="link" type="url" placeholder="Link de pagamento PaySuite" required pattern="https://.*">
+ <label>Imagens<input id="fotos" type="file" accept="image/*" multiple></label><button>Criar produto</button></form>
+ <h2>Pedidos</h2><input id="busca" placeholder="Procurar por nome ou telefone"><div id="peds"></div><h2>Produtos</h2><div id="prods"></div>`;
+ sair.onclick=async()=>{await db.auth.signOut();admin()};
+ let edit=null;
+ const verPedidos=()=>{const q=busca.value.toLowerCase();
+  peds.innerHTML=b.data.filter(x=>(x.nome+x.telefone).toLowerCase().includes(q)).map(x=>`<div class="card"><b>${esc(x.nome)}</b> · <a href="https://wa.me/258${esc(x.telefone)}">${esc(x.telefone)}</a><br>${esc(x.produto)} ${esc(x.tamanho)} ${esc(x.cor)}, ${x.preco} MT<br>${esc(x.cidade)}, ${esc(x.provincia)}<br><small>${new Date(x.criado).toLocaleString('pt')}</small>
+  <select data-id="${x.id}">${['Pendente','Pago','Enviado','Cancelado'].map(s=>`<option ${s==x.estado?'selected':''}>${s}</option>`).join('')}</select></div>`).join('')||'Nenhum pedido.'};
+ verPedidos();busca.oninput=verPedidos;
+ peds.onchange=async e=>{const {error}=await db.from('pedidos').update({estado:e.target.value}).eq('id',e.target.dataset.id);if(!falha(error))b.data.find(x=>x.id==e.target.dataset.id).estado=e.target.value};
+ prods.innerHTML=(a.data||[]).map(p=>`<div class="card"><b>${esc(p.nome)}</b>, ${p.preco} MT ${p.ativo?'':'(escondido)'}<button data-c="${p.id}">Copiar link do produto</button><button data-e="${p.id}">Editar</button><button data-v="${p.id}">${p.ativo?'Esconder':'Mostrar'}</button></div>`).join('');
+ prods.onclick=async e=>{const d=e.target.dataset;
+  if(d.c)return prompt('Copie o link do produto:',location.origin+'/p/'+d.c);
+  const p=a.data.find(x=>x.id==(d.e||d.v));if(!p)return;
+  if(d.v){const {error}=await db.from('produtos').update({ativo:!p.ativo}).eq('id',p.id);if(!falha(error))admin();return}
+  edit=p;for(const k of ['nome','preco','descricao','tamanhos','cores','link'])f.elements[k].value=p[k];
+  th.textContent='Editar produto';f.querySelector('button').textContent='Guardar alterações';th.scrollIntoView()};
+ f.onsubmit=async e=>{e.preventDefault();const btn=f.querySelector('button');btn.disabled=true;
+  const v=Object.fromEntries(new FormData(f));v.tamanhos=lista(v.tamanhos);v.cores=lista(v.cores);
+  const urls=[];
+  for(const x of fotos.files){const n=crypto.randomUUID()+'.'+x.name.split('.').pop();
+   const {error}=await db.storage.from('produtos').upload(n,x);if(falha(error))return btn.disabled=false;
+   urls.push(db.storage.from('produtos').getPublicUrl(n).data.publicUrl)}
+  if(urls.length)v.imagens=urls;else if(!edit){alert('Escolha pelo menos uma imagem.');return btn.disabled=false}
+  const {error}=await(edit?db.from('produtos').update(v).eq('id',edit.id):db.from('produtos').insert(v));
+  if(falha(error))return btn.disabled=false;
+  alert('Produto guardado.');admin()};
+}
+function rota(){const h=location.hash;m=location.pathname.match(/^\/p\/([\w-]+)/);h=='#admin'?admin():m?produto(m[1]):loja()}
+onhashchange=rota;rota();
+</script></body></html>
